@@ -149,6 +149,36 @@ Set `REACT_APP_API_URL` only if the backend is not running at `http://localhost:
 | GET | `/api/v1/documents` | List uploaded sources |
 | POST | `/api/v1/ask` | Ask a question over retrieved excerpts |
 
+## MCP server (use the source library from Claude)
+
+[`backend/app/mcp_server.py`](backend/app/mcp_server.py) exposes the source library to Claude, or any MCP client, over stdio with two read-only tools:
+
+| Tool | Returns |
+|---|---|
+| `search_sources(question, limit=5, document_ids=None)` | Up to 10 excerpts from the same hybrid retriever the eval gates in CI, each with a citation label (`S1`, `S2`, ...), filename, document and chunk ids, and score |
+| `list_sources()` | Document ids, filenames, chunk counts and SHA-256 fingerprints |
+
+Design notes:
+
+- **Read-only.** No upload or delete tool: the client is model-driven and document text is untrusted, so the server grants the least access needed to answer questions. Search results carry a note telling the model to treat excerpts as data and to say when they do not answer the question.
+- **No model call in the server.** It returns evidence, and the client model writes the cited answer. The server needs no API key, and its output is deterministic and unit-tested.
+- **Input limits.** Questions are capped at 1,000 characters, `limit` at 10, and excerpts at 1,500 characters.
+
+Run it:
+
+```bash
+cd backend
+python -m app.mcp_server --demo-corpus   # synthetic eval corpus, in-memory database
+python -m app.mcp_server                 # the database in NEUROTRIAL_DATABASE_URL
+python scripts/mcp_smoke.py              # end-to-end check over stdio (also runs in CI)
+```
+
+Add it to Claude Code (run from `backend/`):
+
+```bash
+claude mcp add neurotrial -- python -m app.mcp_server --demo-corpus
+```
+
 ## Tests
 
 Frontend:
@@ -165,7 +195,7 @@ cd backend
 PYTHONPATH=. pytest
 ```
 
-CI runs frontend tests/build, backend API tests (including isolated tests for retrieval ranking, tokenization and the eval harness's own scoring), and the deterministic retrieval eval, which fails the build if any metric drops below [`thresholds.json`](backend/evals/thresholds.json).
+CI runs frontend tests/build, backend API tests (including isolated tests for retrieval ranking, tokenization and the eval harness's own scoring), the deterministic retrieval eval, which fails the build if any metric drops below [`thresholds.json`](backend/evals/thresholds.json), and an end-to-end MCP smoke test that starts the server over stdio and calls both tools.
 
 ## Retrieval details and limitations
 
