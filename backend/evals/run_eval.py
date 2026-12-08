@@ -169,7 +169,7 @@ def check_thresholds(summary: dict) -> list[str]:
     return failures
 
 
-def run_generation(db, cases: list[dict], out_dir: Path, judge: bool) -> None:
+def run_generation(db, cases: list[dict], out_dir: Path, judge: bool, limit: int | None = None) -> None:
     requested_model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
     results_path = out_dir / "generation.jsonl"
     errors_path = out_dir / "errors.jsonl"
@@ -184,9 +184,10 @@ def run_generation(db, cases: list[dict], out_dir: Path, judge: bool) -> None:
 
         grader = Judge()
 
-    for case in cases:
-        if case["id"] in done:
-            continue
+    pending = [case for case in cases if case["id"] not in done]
+    if limit is not None:
+        pending = pending[:limit]
+    for case in pending:
         started = time.monotonic()
         row = {"prompt_id": case["id"], "prompt": case["question"], "tags": [case["type"]], "grade": {}}
         try:
@@ -258,6 +259,36 @@ def run_generation(db, cases: list[dict], out_dir: Path, judge: bool) -> None:
     summary = summarize(rows, metric_ids)
     (out_dir / "generation_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary["metrics"], indent=2))
+    print(cost_report(rows))
+
+
+# First-party prices in USD per million tokens (input, output); cache writes 1.25x input, reads 0.1x input.
+PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50)}
+
+
+def _usage_cost(model: str | None, usage: dict | None) -> float:
+    if not model or not usage:
+        return 0.0
+    price = next((v for k, v in PRICES.items() if model.startswith(k)), None)
+    if price is None:
+        return 0.0
+    cin, cout = price
+    return (
+        usage.get("input_tokens", 0) * cin
+        + usage.get("output_tokens", 0) * cout
+        + usage.get("cache_creation_input_tokens", 0) * cin * 1.25
+        + usage.get("cache_read_input_tokens", 0) * cin * 0.1
+    ) / 1_000_000
+
+
+def cost_report(rows: list[dict]) -> str:
+    costs = [_usage_cost(r.get("model"), r.get("usage")) + _usage_cost(r.get("judge_model"), r.get("judge_usage")) for r in rows if r.get("usage")]
+    if not costs:
+        return "Measured cost: no billed calls recorded yet."
+    return (
+        f"Measured cost: ${sum(costs):.4f} for {len(costs)} cases "
+        f"(${sum(costs) / len(costs):.4f} per case; min ${min(costs):.4f}, max ${max(costs):.4f})."
+    )
 
 
 def _append(path: Path, row: dict) -> None:
@@ -272,6 +303,7 @@ def main_cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="exit non-zero if retrieval falls below thresholds.json")
     parser.add_argument("--generate", action="store_true", help="paid: answer every case with the Claude API")
     parser.add_argument("--judge", action="store_true", help="paid: also grade answers with a Claude Opus judge")
+    parser.add_argument("--limit", type=int, default=None, help="paid stages: only run the first N unfinished cases (pilot runs)")
     parser.add_argument("--yes", action="store_true", help="skip the paid-run confirmation prompt")
     args = parser.parse_args(argv)
 
@@ -298,11 +330,12 @@ def main_cli(argv: list[str] | None = None) -> int:
 
         if args.generate or args.judge:
             if not args.yes:
-                reply = input(f"This calls the Claude API for {len(cases)} cases{' plus an Opus judge' if args.judge else ''} and is billed. Continue? [y/N] ")
+                count = min(len(cases), args.limit) if args.limit else len(cases)
+                reply = input(f"This calls the Claude API for up to {count} cases{' plus an Opus judge' if args.judge else ''} and is billed. Continue? [y/N] ")
                 if reply.strip().lower() != "y":
                     print("Paid stage skipped.")
                     return 0
-            run_generation(db, cases, out_dir, judge=args.judge)
+            run_generation(db, cases, out_dir, judge=args.judge, limit=args.limit)
     finally:
         db.close()
     return 0
