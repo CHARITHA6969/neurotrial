@@ -24,6 +24,25 @@ Neurotrial explores how an LLM-assisted research interface can help organize cli
 **Architecture:** [Ingestion, retrieval, and citation-validation flow](docs/architecture.md).  
 **API walkthrough:** [Upload sources, list documents, and ask source-grounded questions](docs/api-examples.md).
 
+## Evaluation
+
+Neurotrial ships with an [evaluation harness](backend/evals/README.md): 8 synthetic trial documents and 27 labelled questions (direct lookups, paraphrases, multi-document, distractors and unanswerable ones), scored at three levels. Retrieval quality is deterministic and gated in CI, citation integrity is checked on generated answers, and an optional Claude Opus judge scores faithfulness and abstention.
+
+Retrieval baseline (BM25, top 5, 23 answerable questions):
+
+| Metric | Mean | 95% CI |
+|---|---|---|
+| Evidence recall | 0.91 | 0.78-1.00 |
+| MRR | 0.86 | 0.71-0.97 |
+| Context precision | 0.84 | 0.71-0.96 |
+
+Exact-wording lookups score 1.00, but paraphrased questions drop to 0.60 recall. That measured gap is the case for hybrid retrieval, and the harness is how that change will be judged.
+
+```bash
+cd backend
+python -m evals.run_eval --check    # free; CI fails if retrieval regresses
+```
+
 ## Architecture
 
 ```text
@@ -144,13 +163,13 @@ cd backend
 PYTHONPATH=. pytest
 ```
 
-CI runs frontend tests/build and backend API tests, including isolated tests for retrieval ranking and tokenization.
+CI runs frontend tests/build, backend API tests (including isolated tests for retrieval ranking, tokenization and the eval harness's own scoring), and the deterministic retrieval eval, which fails the build if any metric drops below [`thresholds.json`](backend/evals/thresholds.json).
 
 ## Retrieval details and limitations
 
 The current retriever is a lightweight BM25-style lexical baseline. It tokenizes text, filters common stop words, applies inverse-document-frequency weighting, and normalizes for passage length. This improves ranking over raw term counts while remaining deterministic and inspectable. It is not semantic search: paraphrases and related concepts may be missed. Embedding-based retrieval, vector indexing, hybrid search, and reranking remain future work.
 
-The API returns document and chunk identifiers with excerpts. It also rejects explicit `[S#]` labels that do not correspond to the retrieved passages. This catches invented source IDs, but does not prove that a cited passage supports the attached claim or that every factual claim is cited. Citation entailment still needs a dedicated evaluation set and human review.
+The API returns document and chunk identifiers with excerpts. It also rejects explicit `[S#]` labels that do not correspond to the retrieved passages. This catches invented source IDs, but does not prove that a cited passage supports the attached claim or that every factual claim is cited. Whether a cited passage actually supports each claim is measured by the eval harness's optional Claude-judged faithfulness metric; those scores still need human spot-checks.
 
 ## Security and research limitations
 
@@ -166,7 +185,7 @@ See [data provenance](docs/data-provenance.md) and [security model](docs/securit
 
 1. Add authentication and per-user document ownership.
 2. Add embedding-based semantic retrieval and reranking.
-3. Evaluate retrieval relevance and citation support with a reproducible test set.
+3. Run the paid generation and judge stages of the eval harness and publish the baseline.
 4. Add private file storage, malware scanning, rate limits, and audit controls.
 5. Improve extraction for tables and complex scientific PDF layouts.
 

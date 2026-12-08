@@ -57,6 +57,10 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: python -m pip install -r requirements.txt
       - run: PYTHONPATH=. pytest
+      - name: Retrieval eval (deterministic, no API calls)
+        run: |
+          PYTHONPATH=. python -m evals.run_eval --check
+          cat evals/results/baseline/retrieval_report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Build backend container image
         run: docker build -t neurotrial-api:ci .
 

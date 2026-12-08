@@ -1,0 +1,64 @@
+{
+  "cases": 23,
+  "metrics": {
+    "evidence_recall": {
+      "mean": 0.913,
+      "ci95": [
+        0.7826,
+        1.0
+      ],
+      "n": 23
+    },
+    "hit_at_1": {
+      "mean": 0.8261,
+      "ci95": [
+        0.6522,
+        0.9565
+      ],
+      "n": 23
+    },
+    "mrr": {
+      "mean": 0.8551,
+      "ci95": [
+        0.7101,
+        0.971
+      ],
+      "n": 23
+    },
+    "context_precision": {
+      "mean": 0.8442,
+      "ci95": [
+        0.7101,
+        0.9601
+      ],
+      "n": 23
+    }
+  },
+  "by_type": {
+    "distractor": {
+      "evidence_recall": 1.0,
+      "hit_at_1": 1.0,
+      "mrr": 1.0,
+      "context_precision": 1.0
+    },
+    "lookup": {
+      "evidence_recall": 1.0,
+      "hit_at_1": 1.0,
+      "mrr": 1.0,
+      "context_precision": 1.0
+    },
+    "multi_doc": {
+      "evidence_recall": 1.0,
+      "hit_at_1": 0.75,
+      "mrr": 0.8333,
+      "context_precision": 0.7708
+    },
+    "paraphrase": {
+      "evidence_recall": 0.6,
+      "hit_at_1": 0.4,
+      "mrr": 0.4667,
+      "context_precision": 0.4667
+    }
+  },
+  "top_k": 5
+}
