@@ -37,7 +37,7 @@ curl -sS http://localhost:8000/api/v1/ask \
   }'
 ```
 
-The backend ranks relevant chunks using the BM25-style lexical baseline, passes excerpts to the configured Anthropic model, and returns the answer plus source/chunk citations. Unknown `[S#]` labels are rejected. Citation-label validation does not prove that a passage entails a claim; the response must still be checked against the source.
+The backend ranks relevant chunks with hybrid retrieval (BM25 fused with local embeddings), passes excerpts to the configured Anthropic model, and returns the answer plus source/chunk citations. Unknown `[S#]` labels are rejected. Citation-label validation does not prove that a passage entails a claim; the response must still be checked against the source.
 
 ## 5. Test without a provider key
 

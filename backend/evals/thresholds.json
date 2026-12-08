@@ -1,9 +1,9 @@
 {
-  "_comment": "Regression floors for the deterministic retrieval eval (BM25 is deterministic, so these sit just under the measured baseline). Raise them when retrieval improves; never lower them to make CI pass.",
+  "_comment": "Regression floors for the retrieval eval, checked in CI against the default hybrid retriever. They sit just under the measured baseline (1.00 / 0.83 / 0.90 / 0.87) to absorb tiny floating-point differences in embeddings across machines; losing a single case at rank 1 still fails. Raise them when retrieval improves; never lower them to make CI pass.",
   "retrieval": {
-    "evidence_recall": 0.91,
-    "hit_at_1": 0.82,
-    "mrr": 0.85,
-    "context_precision": 0.84
+    "evidence_recall": 0.98,
+    "hit_at_1": 0.8,
+    "mrr": 0.88,
+    "context_precision": 0.85
   }
 }

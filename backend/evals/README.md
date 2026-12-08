@@ -4,7 +4,7 @@ Neurotrial's job is to answer research questions **only from the sources it retr
 
 | Layer | What it measures | Cost | Runs in CI |
 |---|---|---|---|
-| Retrieval | Does BM25 surface the passage that holds the answer? | Free, deterministic | Yes, with regression floors |
+| Retrieval | Does the retriever surface the passage that holds the answer? | Free, deterministic | Yes, with regression floors |
 | Citation integrity | Does every `[S#]` label map to a retrieved source, and does a cited source actually hold the evidence? | Paid (Claude API generation) | No |
 | Answer quality | Is every claim supported by a cited excerpt? Does the app abstain when the sources don't answer the question? | Paid (generation + Claude Opus judge) | No |
 
@@ -43,25 +43,34 @@ Judge (paid, Claude Opus 5.5, structured output; the model under test is Claude 
 
 Means are reported with a seeded 95% bootstrap interval. With 23 answerable cases the interval is wide (roughly ±0.1 to ±0.15), so treat differences smaller than that as noise.
 
-## Baseline results: retrieval
+## Retrieval results
 
-BM25 retriever, top 5, 23 answerable cases. Full per-case output: [`results/baseline/retrieval_report.md`](results/baseline/retrieval_report.md).
+Top 5, 23 answerable cases. Per-case output: [`results/bm25/retrieval_report.md`](results/bm25/retrieval_report.md) and [`results/hybrid/retrieval_report.md`](results/hybrid/retrieval_report.md).
 
-| Metric | Mean | 95% CI |
+| Metric | BM25 (95% CI) | Hybrid (95% CI) |
 |---|---|---|
-| evidence_recall | 0.91 | 0.78-1.00 |
-| hit_at_1 | 0.83 | 0.65-0.96 |
-| mrr | 0.86 | 0.71-0.97 |
-| context_precision | 0.84 | 0.71-0.96 |
+| evidence_recall | 0.91 (0.78-1.00) | **1.00** (1.00-1.00) |
+| hit_at_1 | 0.83 (0.65-0.96) | 0.83 (0.65-0.96) |
+| mrr | 0.86 (0.71-0.97) | **0.90** (0.80-0.98) |
+| context_precision | 0.84 (0.71-0.96) | **0.87** (0.77-0.95) |
 
-| Question type | evidence_recall | mrr |
+| Question type | BM25 recall / MRR | Hybrid recall / MRR |
 |---|---|---|
-| lookup (12) | 1.00 | 1.00 |
-| distractor (2) | 1.00 | 1.00 |
-| multi_doc (4) | 1.00 | 0.83 |
-| paraphrase (5) | 0.60 | 0.47 |
+| lookup (12) | 1.00 / 1.00 | 1.00 / 1.00 |
+| distractor (2) | 1.00 / 1.00 | 1.00 / 1.00 |
+| multi_doc (4) | 1.00 / 0.83 | 1.00 / 0.88 |
+| paraphrase (5) | 0.60 / 0.47 | **1.00 / 0.65** |
 
-**What this shows:** lexical BM25 is excellent when the question uses the document's own words and weak when it doesn't. Two paraphrased questions ("brain swelling on scans" for ARIA-E; "motor neuron disease" for ALS) retrieve nothing relevant. That is the measurable case for adding embedding-based or hybrid retrieval, and this eval is what will show whether that change actually helps.
+**How we got here.** The first run measured BM25 alone. It was perfect when a question used the document's own words, but two paraphrased questions ("brain swelling on scans" for ARIA-E, "motor neuron disease" for ALS) retrieved nothing relevant. The hybrid retriever fuses BM25 with a local embedding model (BAAI/bge-small-en-v1.5) using reciprocal rank fusion at the standard k = 60, with no tuning against this eval.
+
+**Per case, hybrid versus BM25:**
+- `para-01` and `para-05`: recall 0 → 1 (answer now found at rank 2)
+- `multi-02`: MRR 0.33 → 0.50
+- `para-03`: MRR 0.33 → 0.25 (still found, one rank lower). This is the one regression.
+
+**How much to trust it.** The recall gain comes from two cases moving from "not found" to "found". With 23 questions the intervals still overlap, so this is good evidence that hybrid fixes the paraphrase failure mode, not a precise estimate of the size of the improvement. Hit@1 is unchanged. The corpus is small and synthetic, and hybrid retrieval is expected to matter more as it grows.
+
+CI checks the hybrid retriever against the floors in [`thresholds.json`](thresholds.json).
 
 The generation and judge layers have not been run yet; their results will be added here after the first paid run.
 
@@ -70,8 +79,9 @@ The generation and judge layers have not been run yet; their results will be add
 From `backend/`:
 
 ```bash
-python -m evals.run_eval            # retrieval only: free, finishes in seconds
-python -m evals.run_eval --check    # same, and exit 1 if a metric falls below thresholds.json (CI uses this)
+python -m evals.run_eval --retriever hybrid           # retrieval only: free (downloads a 65 MB model on first run)
+python -m evals.run_eval --retriever bm25             # the lexical baseline, for comparison
+python -m evals.run_eval --retriever hybrid --check   # exit 1 if a metric falls below thresholds.json (CI uses this)
 ```
 
 Paid stages call the Claude API through the app's own `answer_question` code path, so they exercise the real prompt, retrieval and citation validation:
@@ -88,7 +98,7 @@ The command asks for confirmation before making any paid call. Results go to `re
 - `traces/<id>_rep0.json`: the full prompt and answer for each case
 - `errors.jsonl`: harness failures, kept separate so a timeout or API error is never scored as a wrong answer
 
-Reruns resume where they stopped. Use `--variant v1` to compare a change against `baseline`.
+Reruns resume where they stopped. Results are written to `results/<retriever>/` by default; use `--variant <name>` to keep a change's results separate.
 
 ## Design choices
 

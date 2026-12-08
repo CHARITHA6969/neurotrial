@@ -60,5 +60,6 @@
       "context_precision": 0.4667
     }
   },
+  "retriever": "bm25",
   "top_k": 5
 }

@@ -54,7 +54,7 @@ uvicorn app.main:app --reload
 
 Uploads are limited to 8 MB and accepted only as PDF, UTF-8 text, or Markdown. PDF text is extracted with pypdf. Text is normalized and split into overlapping chunks; metadata and chunks are persisted with SQLAlchemy.
 
-The retriever uses a deterministic BM25-style lexical score with stop-word filtering, inverse-document-frequency weighting, and passage-length normalization. It is a transparent baseline, not semantic embedding search. Responses include source/chunk identifiers and excerpts; generated [S#] labels are checked against retrieved passages, but citation entailment still requires evaluation and human review.
+The retriever fuses a BM25-style lexical ranking with a local dense-embedding ranking (BAAI/bge-small-en-v1.5 via fastembed) using reciprocal rank fusion. Set `NEUROTRIAL_RETRIEVER=bm25` for the lexical baseline. The Docker image bakes in the embedding model so retrieval works offline. Responses include source/chunk identifiers and excerpts; generated [S#] labels are checked against retrieved passages, but citation entailment still requires evaluation and human review.
 
 Set NEUROTRIAL_DATABASE_URL to use a managed database. The default is a local SQLite file for development. The Compose deployment stores its SQLite database in a named volume. Do not commit database files.
 

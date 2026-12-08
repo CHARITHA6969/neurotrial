@@ -13,7 +13,7 @@ flowchart TD
     EXTRACT --> CHUNK[Chunking + SHA-256 fingerprint]
     CHUNK --> DB[(SQLAlchemy database)]
     UI --> ASK[Question endpoint]
-    ASK --> RETRIEVE[BM25-style lexical retrieval]
+    ASK --> RETRIEVE[Hybrid retrieval: BM25 + embeddings, RRF]
     DB --> RETRIEVE
     RETRIEVE --> PROMPT[Source-limited prompt]
     PROMPT --> LLM[Server-side Anthropic API]
@@ -32,7 +32,7 @@ flowchart TD
 ## Question-answering flow
 
 1. The researcher submits a question and optional document IDs.
-2. The BM25-style lexical retriever filters common stop words and scores candidate chunks using term frequency, inverse document frequency, and passage-length normalization.
+2. The hybrid retriever ranks candidate chunks twice: with a BM25-style lexical score (stop words filtered, inverse document frequency, passage-length normalization) and by cosine similarity to a local embedding of the question. Chunk embeddings are computed once and stored in `chunk_embeddings`. The two rankings are merged with reciprocal rank fusion.
 3. The API constructs a prompt containing retrieved excerpts and explicit source labels.
 4. The server calls the configured Anthropic API; provider credentials remain server-side.
 5. The API checks that any generated `[S#]` label maps to one of the retrieved excerpts.
@@ -40,7 +40,7 @@ flowchart TD
 
 ## Retrieval and citation boundaries
 
-The BM25-style retriever is deterministic and inspectable, but it is lexical rather than semantic. It can miss paraphrases and conceptually related terms that do not share tokens.
+Lexical BM25 alone missed paraphrased questions in the eval (0.60 recall on that category). Fusing it with dense embeddings raised paraphrase recall to 1.00 while keeping exact-term matches on top. Similarity search is brute force, which is fine for a prototype but not for a large corpus.
 
 Checking citation labels prevents fabricated source IDs. It does not prove that a cited passage entails a claim or that every claim is properly cited. Those require a curated evaluation set and human review.
 
@@ -49,5 +49,5 @@ Checking citation labels prevents fabricated source IDs. It does not prove that 
 - The API key must be configured only in the backend environment.
 - The current document service has no user authentication or per-user document ownership.
 - Do not upload patient-identifiable or confidential data.
-- Rate limits, malware scanning, private object storage, access isolation, audit logging, semantic retrieval, and citation-entailment evaluation remain future work.
+- Rate limits, malware scanning, private object storage, access isolation, audit logging, a vector index, and human-reviewed citation-entailment evaluation remain future work.
 - This is a research prototype, not clinical decision support.

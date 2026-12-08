@@ -67,7 +67,7 @@ def test_bm25_retrieval_ranks_precise_shorter_match_first():
     )
     db = FakeSession([broad, precise])
 
-    results = retrieve_chunks(db, "What was the cognitive endpoint?", limit=2)
+    results = retrieve_chunks(db, "What was the cognitive endpoint?", limit=2, mode="bm25")
 
     assert db.executed is True
     assert len(results) == 2
@@ -132,7 +132,7 @@ def test_bm25_retrieval_uses_database_rows_and_document_filters():
         db.add_all([broad, precise])
         db.commit()
 
-        all_results = retrieve_chunks(db, "What was the cognitive endpoint?", limit=2)
+        all_results = retrieve_chunks(db, "What was the cognitive endpoint?", limit=2, mode="bm25")
         assert len(all_results) == 2
         assert all_results[0]["filename"] == "precise.txt"
         assert all_results[0]["score"] > all_results[1]["score"]
@@ -142,6 +142,7 @@ def test_bm25_retrieval_uses_database_rows_and_document_filters():
             "What was the cognitive endpoint?",
             document_ids=[broad.id],
             limit=5,
+            mode="bm25",
         )
         assert len(filtered) == 1
         assert filtered[0]["filename"] == "broad.txt"

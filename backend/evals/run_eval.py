@@ -41,6 +41,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app import main  # noqa: E402
+from app import documents as main_documents  # noqa: E402
 from app.documents import Base, get_db, retrieve_chunks  # noqa: E402
 from evals import metrics  # noqa: E402
 
@@ -101,12 +102,12 @@ def summarize(rows: list[dict], metric_ids: list[str]) -> dict:
     return summary
 
 
-def run_retrieval(db, cases: list[dict]) -> list[dict]:
+def run_retrieval(db, cases: list[dict], mode: str = "bm25") -> list[dict]:
     rows = []
     for case in cases:
         if not case["answerable"]:
             continue  # nothing to retrieve; these cases are scored by the judge stage
-        matches = retrieve_chunks(db, case["question"], limit=TOP_K)
+        matches = retrieve_chunks(db, case["question"], limit=TOP_K, mode=mode)
         chunks = [m["text"] for m in matches]
         flags = metrics.relevance_flags(chunks, case["evidence"])
         rows.append(
@@ -137,9 +138,9 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def write_retrieval_report(path: Path, rows: list[dict], summary: dict) -> None:
+def write_retrieval_report(path: Path, rows: list[dict], summary: dict, mode: str = "bm25") -> None:
     lines = [
-        "# Retrieval eval: BM25 baseline",
+        f"# Retrieval eval: {mode} retriever",
         "",
         f"{summary['cases']} answerable cases, top-{TOP_K} retrieval over {len(list(CORPUS_DIR.glob('*.md')))} synthetic documents.",
         "",
@@ -299,7 +300,8 @@ def _append(path: Path, row: dict) -> None:
 
 def main_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--variant", default="baseline", help="results sub-directory name")
+    parser.add_argument("--variant", default=None, help="results sub-directory name (default: the retriever mode)")
+    parser.add_argument("--retriever", choices=["bm25", "hybrid"], default=None, help="retrieval mode (default: NEUROTRIAL_RETRIEVER, else bm25)")
     parser.add_argument("--check", action="store_true", help="exit non-zero if retrieval falls below thresholds.json")
     parser.add_argument("--generate", action="store_true", help="paid: answer every case with the Claude API")
     parser.add_argument("--judge", action="store_true", help="paid: also grade answers with a Claude Opus judge")
@@ -307,16 +309,18 @@ def main_cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--yes", action="store_true", help="skip the paid-run confirmation prompt")
     args = parser.parse_args(argv)
 
-    out_dir = EVAL_DIR / "results" / args.variant
+    mode = args.retriever or main_documents.RETRIEVER_MODE
+    out_dir = EVAL_DIR / "results" / (args.variant or mode)
     cases = load_cases()
     db = build_corpus_session()
     try:
-        rows = run_retrieval(db, cases)
+        rows = run_retrieval(db, cases, mode)
         summary = summarize(rows, RETRIEVAL_METRICS)
+        summary["retriever"] = mode
         summary["top_k"] = TOP_K
         write_jsonl(out_dir / "retrieval.jsonl", rows)
         (out_dir / "retrieval_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-        write_retrieval_report(out_dir / "retrieval_report.md", rows, summary)
+        write_retrieval_report(out_dir / "retrieval_report.md", rows, summary, mode)
         for metric in RETRIEVAL_METRICS:
             m = summary["metrics"][metric]
             print(f"{metric:18s} {m['mean']:.3f}  (95% CI {m['ci95'][0]:.2f}-{m['ci95'][1]:.2f}, n={m['n']})")

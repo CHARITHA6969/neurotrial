@@ -15,8 +15,8 @@ Neurotrial explores how an LLM-assisted research interface can help organize cli
 - **Text extraction:** extract PDF text with pypdf and decode UTF-8 text sources.
 - **Chunking:** split extracted text into overlapping passages.
 - **Persistence:** store document metadata and chunks using SQLAlchemy.
-- **Retrieval:** rank passages with a lightweight BM25-style lexical retriever, stop-word filtering, inverse-document-frequency weighting, and document-length normalization.
-- **Deterministic retrieval and citation tests:** exercise tokenization, BM25 ranking order, empty queries, document filters, chunk whitespace normalization, and rejection of unknown citation labels.
+- **Retrieval:** hybrid retrieval that fuses a BM25 lexical ranking with a local dense-embedding ranking (BAAI/bge-small-en-v1.5 via fastembed) using reciprocal rank fusion. Embeddings are computed on the CPU, stored per chunk, and reused; `NEUROTRIAL_RETRIEVER=bm25` switches back to the lexical baseline.
+- **Deterministic retrieval and citation tests:** exercise tokenization, BM25 ranking order, hybrid fusion and embedding reuse, empty queries, document filters, chunk whitespace normalization, and rejection of unknown citation labels.
 - **Source citations:** return document and chunk identifiers with excerpts, and reject generated `[S#]` citation labels that do not map to retrieved sources.
 - **LLM gateway:** route analysis through FastAPI, with the Anthropic credential held server-side.
 - **Frontend workspace:** browse uploaded sources and ask questions with returned citation metadata.
@@ -28,19 +28,21 @@ Neurotrial explores how an LLM-assisted research interface can help organize cli
 
 Neurotrial ships with an [evaluation harness](backend/evals/README.md): 8 synthetic trial documents and 27 labelled questions (direct lookups, paraphrases, multi-document, distractors and unanswerable ones), scored at three levels. Retrieval quality is deterministic and gated in CI, citation integrity is checked on generated answers, and an optional Claude Opus judge scores faithfulness and abstention.
 
-Retrieval baseline (BM25, top 5, 23 answerable questions):
+Retrieval, top 5, 23 answerable questions. The eval first measured BM25 alone, found that it missed paraphrased questions, and then measured the hybrid retriever that replaced it:
 
-| Metric | Mean | 95% CI |
+| Metric | BM25 | Hybrid (BM25 + embeddings) |
 |---|---|---|
-| Evidence recall | 0.91 | 0.78-1.00 |
-| MRR | 0.86 | 0.71-0.97 |
-| Context precision | 0.84 | 0.71-0.96 |
+| Evidence recall | 0.91 | **1.00** |
+| Recall on paraphrased questions | 0.60 | **1.00** |
+| MRR | 0.86 | **0.90** |
+| Context precision | 0.84 | **0.87** |
+| Hit@1 | 0.83 | 0.83 |
 
-Exact-wording lookups score 1.00, but paraphrased questions drop to 0.60 recall. That measured gap is the case for hybrid retrieval, and the harness is how that change will be judged.
+Hybrid retrieval finds the two paraphrased questions BM25 missed entirely ("brain swelling on scans" for ARIA-E, "motor neuron disease" for ALS). It doesn't improve the top-1 hit rate, and with 23 questions the confidence intervals still overlap: see the [eval README](backend/evals/README.md#retrieval-results) for the per-case comparison.
 
 ```bash
 cd backend
-python -m evals.run_eval --check    # free; CI fails if retrieval regresses
+python -m evals.run_eval --retriever hybrid --check    # free; CI fails if retrieval regresses
 ```
 
 ## Architecture
@@ -55,7 +57,7 @@ React application
        ├── Document upload
        ├── PDF / text extraction
        ├── Chunking and SHA-256 fingerprint
-       ├── BM25-style lexical retrieval
+       ├── Hybrid retrieval (BM25 + embeddings, RRF)
        └── Analysis gateway
               |
               v
@@ -167,7 +169,7 @@ CI runs frontend tests/build, backend API tests (including isolated tests for re
 
 ## Retrieval details and limitations
 
-The current retriever is a lightweight BM25-style lexical baseline. It tokenizes text, filters common stop words, applies inverse-document-frequency weighting, and normalizes for passage length. This improves ranking over raw term counts while remaining deterministic and inspectable. It is not semantic search: paraphrases and related concepts may be missed. Embedding-based retrieval, vector indexing, hybrid search, and reranking remain future work.
+The default retriever is hybrid. A BM25-style lexical ranking (stop-word filtering, inverse-document-frequency weighting, passage-length normalization) is fused with a dense ranking from a small local embedding model using reciprocal rank fusion (k = 60). BM25 keeps exact terms such as trial IDs and dosages on top, and the embeddings recover paraphrased questions that share few words with the source. Similarity search is brute force over stored vectors, which suits a prototype corpus; a vector index and a reranker remain future work. Set `NEUROTRIAL_RETRIEVER=bm25` for the lexical baseline.
 
 The API returns document and chunk identifiers with excerpts. It also rejects explicit `[S#]` labels that do not correspond to the retrieved passages. This catches invented source IDs, but does not prove that a cited passage supports the attached claim or that every factual claim is cited. Whether a cited passage actually supports each claim is measured by the eval harness's optional Claude-judged faithfulness metric; those scores still need human spot-checks.
 
@@ -184,7 +186,7 @@ See [data provenance](docs/data-provenance.md) and [security model](docs/securit
 ## Engineering priorities
 
 1. Add authentication and per-user document ownership.
-2. Add embedding-based semantic retrieval and reranking.
+2. Add a vector index and a reranker, and grow the eval set so retrieval changes can be measured with tighter confidence intervals.
 3. Run the paid generation and judge stages of the eval harness and publish the baseline.
 4. Add private file storage, malware scanning, rate limits, and audit controls.
 5. Improve extraction for tables and complex scientific PDF layouts.
