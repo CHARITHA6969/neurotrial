@@ -67,6 +67,10 @@ jobs:
           export FASTEMBED_CACHE_PATH="$HOME/.cache/fastembed"
           PYTHONPATH=. python -m evals.run_eval --retriever hybrid --check
           cat evals/results/hybrid/retrieval_report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: MCP server smoke test over stdio
+        run: |
+          export FASTEMBED_CACHE_PATH="$HOME/.cache/fastembed"
+          python scripts/mcp_smoke.py
       - name: Build backend container image
         run: docker build -t neurotrial-api:ci .
 
